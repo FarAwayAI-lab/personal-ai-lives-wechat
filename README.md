@@ -17,6 +17,8 @@ This repository is an agent **skill** (SKILL.md + working scripts + the operatio
 - `scripts/` — bridge, login, senders (text/media/voice), fast path, watchdog, hook and systemd templates.
 - `references/` — `protocol.md`, `operations.md`, `lane-prompt.md`, `healthcheck.md`.
 
+📖 [完整功能介绍](功能介绍.md) — 全部九大类功能，适合转发给朋友看。
+
 ## 一句话接入（把这句话发给你的 AI 助手）
 
 ```text
