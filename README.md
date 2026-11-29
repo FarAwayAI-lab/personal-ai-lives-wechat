@@ -22,7 +22,7 @@ This repository is an agent **skill** (SKILL.md + working scripts + the operatio
 ## 一句话接入（把这句话发给你的 AI 助手）
 
 ```text
-请打开 GitHub 仓库 https://github.com/cao763838-lgtm/wechat-ilink-bridge-skill ，完整读一遍里面的 SKILL.md、scripts/ 和 references/，然后严格按它的步骤和 operations.md 里的规矩，在我的机器上把微信 iLink 桥完整搭起来：装好依赖（pycryptodome、qrcode、pilk 和 ffmpeg，千万别装 pysilk），逐个账号生成登录二维码让我用微信扫码、凭证只存进权限 600 的 accounts 文件且绝不打印或外泄，把 bridge.py 配成开机自启的常驻服务、每个账号配一条互不阻塞的独立回复通道和工人提示词，再挂上每 15 分钟自愈一次的健康检查（只在登录过期时才找我）和每分钟巡检的队列看门狗，全部搭好后陪我逐个账号实测文字、长任务、图片和语音收发，其中语音必须让我在手机上亲眼看到语音条、亲耳听到能播放才算通过。
+请打开 GitHub 仓库 https://github.com/cao763838-lgtm/wechat-ilink-bridge-skill ，完整读一遍里面的 SKILL.md、scripts/ 和 references/，然后严格按它的步骤和 operations.md 里的规矩，在我的机器上把微信 iLink 桥完整搭起来：装好依赖（pycryptodome、qrcode、pilk 和 ffmpeg，千万别装 pysilk），逐个账号生成登录二维码让我用微信扫码、凭证只存进权限 600 的 accounts 文件且绝不打印或外泄，把 bridge.py 配成开机自启的常驻服务、每个账号配一条互不阻塞的独立回复通道和工人提示词，再挂上每 15 分钟自愈一次的健康检查（只在登录过期时才找我）和每分钟巡检的队列看门狗，全部搭好后陪我逐个账号实测文字、长任务、图片和语音收发，其中语音发送以"语音小视频"为准（微信不开放机器人发原生语音条，接口收下也不投递），必须让我在手机上亲眼看到那个小视频、亲耳听到声音能播放才算通过。
 ```
 
 ## Quick start

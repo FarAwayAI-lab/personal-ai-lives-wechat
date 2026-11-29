@@ -7,7 +7,7 @@ description: Connect WeChat to an AI agent via Tencent's iLink (ClawBot) gateway
 
 Use this skill when the user wants their AI assistant reachable inside
 WeChat: scan a QR code once, and the assistant can receive and reply to
-WeChat messages (text, voice, images, video) as itself, for one or several
+WeChat messages (text, images, video, and voice notes in) as itself, for one or several
 WeChat accounts, each with strict privacy isolation.
 
 The gateway is Tencent's iLink (the "ClawBot plugin") HTTP API. It is a
@@ -32,7 +32,10 @@ WeChat user ──► iLink gateway ──► bridge.py (one long-poll thread/ac
   and keyword templates; typing indicator; writes `status.json`.
 - `scripts/send_reply.py` — text replies through the **claim path**
   (atomic claim, `--eta` marker). This is the only supported way to send.
-- `scripts/send_media.py` / `scripts/send_voice.py` — image/video/voice.
+- `scripts/send_media.py` — image/video (voice replies ride along as
+  short videos; native outbound voice is silently dropped by the
+  gateway — see protocol.md). `scripts/send_voice.py` is kept as a
+  record of the (blocked) native-voice attempt.
 - `scripts/login.py` — QR login per account label.
 - `scripts/fastpath.py` — deterministic instant replies + keyword
   templates (configure name, timezone, templates at the top).
@@ -68,8 +71,10 @@ WeChat user ──► iLink gateway ──► bridge.py (one long-poll thread/ac
    and a queue watchdog every minute.
 7. Test end-to-end per account: a short question (fast, single reply), a
    long task (one ETA, one answer), an image, a voice message in and out.
-   For voice, have a human confirm the voice bar actually plays on the
-   phone — a `message_id` in the send response is not sufficient proof.
+   For voice replies, have a human confirm the voice-video actually
+   arrives and plays on the phone — a `message_id` in the send response
+   is not sufficient proof of anything (the gateway issues one even for
+   voice messages it then silently drops).
 
 ## Non-negotiable rules
 

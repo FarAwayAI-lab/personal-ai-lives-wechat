@@ -119,6 +119,17 @@ Delivery semantics (learned the hard way):
      (0.0.1 is an empty placeholder); `pilk` is the working library.
      Always verify a new media type end-to-end with a human looking at
      the phone — a `message_id` alone proved nothing for voice.
+   - **⚠️ Outbound voice does not actually work (verified 2026-11-30).**
+     The gateway accepts voice sends and returns a `message_id`, but the
+     message is never delivered to the phone. Proven by control tests:
+     re-sending a genuine, client-produced voice file byte-for-byte
+     through this path also never arrived, as did a 16 kHz encode and a
+     variant mirroring the inbound media structure exactly (no
+     `encrypt_type`, no `text`). Treat this as a platform restriction on
+     bots sending voice. Fallback that does work: embed the audio in a
+     short video (static cover image + AAC audio) and send it as video —
+     the recipient taps play and hears the voice. Keep `send_voice.py`
+     only as a record of the attempt.
 
 ## Typing indicator
 

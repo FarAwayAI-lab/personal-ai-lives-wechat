@@ -34,9 +34,12 @@ wake payload, in order:
 2. **Media**: for image items, view the files in `media_files` before
    answering. For video items, view the extracted frames. For voice items,
    the text is WeChat's ASR transcript — answer it as if typed.
-3. **To send an image/video/voice** instead of (or besides) text, use
-   `send_media.py` / `send_voice.py` with the item's `--id` so the claim
-   rules still apply.
+3. **To send an image/video** instead of (or besides) text, use
+   `send_media.py` with the item's `--id` so the claim rules still apply.
+   To reply **by voice**, do NOT use a native voice item (the gateway
+   silently drops them — see protocol.md): render the speech to audio,
+   mux it with a static cover image into a short mp4, and send that as
+   video via `send_media.py --video`.
 4. **Isolation**: you serve only this account's holder. Never read, use, or
    reveal any other account's messages or information — not even that
    other accounts exist. Never relay this holder's messages to anyone
