@@ -1,0 +1,22 @@
+[Unit]
+Description=WeChat iLink bridge (long-poll inbox)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# If your host must egress through a proxy (the iLink gateway is a Tencent
+# endpoint), set it here, e.g.:
+# Environment=HTTPS_PROXY=http://your-proxy:3128
+# Environment=HTTP_PROXY=http://your-proxy:3128
+ExecStart=/usr/bin/python3 /opt/weixin-ilink/bridge.py
+WorkingDirectory=/opt/weixin-ilink
+Restart=always
+RestartSec=5
+StartLimitIntervalSec=300
+StartLimitBurst=20
+TimeoutStopSec=10
+KillMode=control-group
+
+[Install]
+WantedBy=default.target

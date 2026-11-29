@@ -1,0 +1,129 @@
+# Operations: the hard lessons
+
+Everything below was learned from a production deployment (four accounts,
+one bridge, agent-composed replies). Each rule exists because the failure
+already happened.
+
+## Never send the same reply twice
+
+Duplicate replies are the worst failure mode of this architecture — worse
+than a missed reply, because the user sees the bot stutter. Four mechanisms
+combine to prevent them:
+
+1. **Persist the poll cursor before handling messages** (protocol.md).
+   Reconnect redelivery is the main duplicate source.
+2. **A persisted dedup registry** keyed `account|from|message_id`
+   (fallback: `create_time_ms`+`seq`), kept 48 h, checked before a message
+   is queued. Redeliveries are dropped and logged, never re-answered.
+3. **Atomic claim before send.** The send script renames the queue file to
+   `done/` *before* calling the API. If the file is already gone, another
+   worker owns the item: exit code 3, send nothing, stop.
+4. **Wake suppression.** If your poller wakes an agent every few seconds,
+   one queue item will wake many workers before the first finishes. Keep a
+   per-id last-wake timestamp and suppress re-waking the same id for ~90 s
+   while it stays queued. A 1-minute watchdog that force-wakes items older
+   than ~90 s is the stall backstop (see `scripts/queue_watchdog.py`).
+
+## Transport failure is ambiguous — act accordingly
+
+"Remote end closed connection without response" means the request *may*
+have arrived. Therefore:
+
+- Retry **once, inside the same process**, after ~3 s.
+- If it still fails, **do not put the queue item back**. Restoring it lets
+  the next worker compose its *own* version of the reply, and the user
+  receives two or three near-identical messages. Mark the item
+  `send_unconfirmed` in the history log instead. A missed reply can be
+  re-sent deliberately; duplicates cannot be un-sent.
+- Never manually re-send a reply for an item from an operator console
+  either — that is exactly how one incident here produced a third copy.
+
+## ETAs go through the claim path too
+
+If a worker announces "I'll need ~N minutes" via an unclaimed side
+channel while another worker answers the question, the user gets both.
+So the ETA send must claim the item the same way (`send_reply.py --eta`):
+it claims the queue file, writes a **marker file before sending** (so an
+ambiguous ETA failure doesn't brick the final answer), and the same flow's
+final send is allowed through via the marker. A via-marker send atomically
+takes the marker first; the loser exits 3. Rules for workers:
+
+- No ETA at all for items that can be answered immediately (including
+  status checks). ETA only for genuinely long work.
+- If the bridge already sent an ETA for the item (long text, video,
+  keyword template), never send a second one — just do the work.
+- At most one ETA + one progress update per item; a progress update goes
+  through the plain `--to` path and every `--to` send is written to the
+  history log so it stays auditable.
+- Known limit: the marker lives 15 min and progress updates don't refresh
+  it, so a task running longer than that can lose its final send.
+
+## Reply latency
+
+- **Fast path first**: deterministic questions (time, date, weekday,
+  simple arithmetic, greetings, jokes, dice) are answered by the bridge
+  itself from a local rules file (`scripts/fastpath.py`) — no agent wake,
+  ~1 s. Everything else is queued for the agent.
+- **Keyword templates**: for recurring structured requests, the bridge
+  instantly replies with a fixed ETA + information checklist and flags the
+  item (`template_hit`), so the agent never re-asks for information the
+  user was already prompted for — and if the details are already in the
+  message, the agent produces the deliverable directly.
+- **One lane per account.** A shared worker queue means one person's long
+  task delays everyone else's messages. Give each account its own hook /
+  worker lane.
+- **The wake payload carries the full item** (text, kind, media files,
+  flags) so the worker can compose and send as its first action instead of
+  spending its first steps re-reading queue files. This took typical
+  thoughtful replies from >60 s to ~10 s.
+- Show the **typing indicator** while a slow reply is being composed.
+
+## Ack policy (a pattern that works)
+
+- Short messages: **no automatic ack at all** — just the answer.
+- Long tasks only: one ETA in the form "收到消息，预计（具体时间）回复您"
+  with a concrete time — never "马上 / 一会儿".
+- The bridge itself acks the cases it can detect (very long texts,
+  videos, keyword templates); the worker acks the rest via the claim path.
+
+## Media handling
+
+- Download and decrypt inbound images/videos at intake; extract a few
+  video frames with ffmpeg so the agent can "see" the video.
+- Voice: prefer the ASR transcript in `voice_item.text`; keep
+  `scripts/voice_transcribe.py` as the fallback.
+- Keep a raw copy of voice/media messages for debugging (mode 600).
+
+## Multi-account privacy
+
+- One credentials file per account; the bridge discovers accounts from the
+  `accounts/` directory and runs one poll thread each.
+- **Treat every account as its own user.** A reply worker for account A
+  must never read, use, or reveal account B's messages or information —
+  not even that other accounts exist — and must never relay one account's
+  message contents to another account unless that account's holder
+  explicitly asks for a message to be passed on (then relay it verbatim,
+  framed as a relay).
+
+## Health & self-healing
+
+Run a health check every ~15 min (template in `references/healthcheck.md`):
+
+- Healthy = service active + `status.json` fresh (<3 min) + every account
+  `token_expired == false` and `last_error` empty.
+- If the host is a VM that gets replaced/reimaged, expect the systemd unit
+  and pip packages to vanish. Keep a copy of the unit file next to the
+  code and let the health check restore it, reinstall
+  `pycryptodome qrcode pilk`, restart, and verify — silently. Report only
+  token expiry (-14, needs a human to rescan) or a repair that failed.
+- On every bridge start, scan the backlog first: count queued items per
+  account, clear the wake-suppression state, and let queued items trigger
+  processing before new ones.
+
+## Silent-drop outages happen
+
+Twice in one day, one account's sends returned `{"ret": 0}` with no
+`message_id` for ~2 hours while other accounts worked and inbound was
+fine. Rebinding/rescanning did not help; it recovered on its own. During
+an outage: stop piling up sends, wait, and use "fresh incoming message →
+reply returns a `message_id`" as the recovery test.

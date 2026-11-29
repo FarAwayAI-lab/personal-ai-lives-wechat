@@ -1,0 +1,20 @@
+# Runtime state — never commit any of this
+accounts/
+queue/
+done/
+raw/
+media/
+eta_claims/
+state.json
+status.json
+dedup.json
+*.log
+qrcode*.png
+login_result.json
+login_status*.txt
+get_updates_buf.txt
+last_message.json
+*.silk
+*.pcm
+*.mp3
+__pycache__/
