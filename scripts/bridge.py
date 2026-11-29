@@ -64,6 +64,21 @@ def write_status(label, **kw):
 def logline(s):
     with LOCK:
         with open(os.path.join(D,"bridge.log"),"a") as f: f.write(time.strftime("%F %T ")+s+"\n")
+def convo_append(label, direction, text):
+    # Rolling per-account conversation transcript (JSONL), read by the wake
+    # hooks so each fresh reply worker sees the recent conversation instead
+    # of starting cold. Trimmed to the last 60 entries when it grows.
+    try:
+        cdir=os.path.join(D,"convo"); os.makedirs(cdir, exist_ok=True)
+        cp=os.path.join(cdir,label+".jsonl")
+        with LOCK:
+            with open(cp,"a") as f: f.write(json.dumps({"ts":time.time(),"dir":direction,"text":(text or "")[:300]}, ensure_ascii=False)+"\n")
+            try:
+                lines=open(cp).read().splitlines()
+                if len(lines)>120:
+                    with open(cp,"w") as f: f.write("\n".join(lines[-60:])+"\n")
+            except Exception: pass
+    except Exception: pass
 def headers(token):
     uin=base64.b64encode(struct.pack(">I", random.randint(0,2**32-1))).decode()
     return {"Content-Type":"application/json","Authorization":f"Bearer {token}","AuthorizationType":"ilink_bot_token","X-WECHAT-UIN":uin}
@@ -113,17 +128,19 @@ def handle_msg(label, cred, m):
             rp=os.path.join(D,"raw",str(int(time.time()))+"-"+label+".json"); json.dump(m, open(rp,"w"), ensure_ascii=False); os.chmod(rp,0o600)
         except Exception: pass
     if frm and ctx: ast["contexts"][frm]=ctx
+    _kind0=("voice" if has_voice else (media_files[0]["kind"] if media_files else "text"))
+    convo_append(label, "in", text if text else ("[语音]" if _kind0=="voice" else ("[图片]" if _kind0=="image" else "[视频]")))
     if not frm: return
     fb=False
     if ctx and media_files and not text and any(f.get("kind")=="video" for f in media_files):
-        try: send_text(cred, frm, ctx, "收到消息，预计 2 分钟左右回复您")
+        try: send_text(cred, frm, ctx, "收到消息，预计 2 分钟左右回复您"); convo_append(label, "out", "收到消息，预计 2 分钟左右回复您")
         except Exception as e: logline(f"[{label}] media ack error {e}")
     if ctx and text:
         fbt=keyword_template(text, label)
         if fbt:
             fb=True
             try:
-                r=send_text(cred, frm, ctx, fbt); logline(f"[{label}] keyword template sent to {frm}")
+                r=send_text(cred, frm, ctx, fbt); convo_append(label, "out", fbt); logline(f"[{label}] keyword template sent to {frm}")
                 with open(os.path.join(D,"history.log"),"a") as f: f.write(json.dumps({"account":label,"id":"keyword-template","to":frm,"q":text,"text":fbt,"ts":time.time(),"resp":r}, ensure_ascii=False)+"\n")
             except Exception as e: logline(f"[{label}] feedback template error {e}")
             send_typing(label, cred, frm, ctx)
@@ -131,12 +148,12 @@ def handle_msg(label, cred, m):
             fr=fast_reply(text, label)
             if fr:
                 try:
-                    r=send_text(cred, frm, ctx, fr); logline(f"[{label}] fast-replied to {frm}: {fr[:60]}")
+                    r=send_text(cred, frm, ctx, fr); convo_append(label, "out", fr); logline(f"[{label}] fast-replied to {frm}: {fr[:60]}")
                     with open(os.path.join(D,"history.log"),"a") as f: f.write(json.dumps({"account":label,"id":"fast","to":frm,"q":text,"text":fr,"ts":time.time(),"resp":r}, ensure_ascii=False)+"\n")
                 except Exception as e: logline(f"[{label}] fast-reply error {e}")
                 return
             if len(text) >= 150:
-                try: send_text(cred, frm, ctx, "收到消息，预计 2–3 分钟回复您")
+                try: send_text(cred, frm, ctx, "收到消息，预计 2–3 分钟回复您"); convo_append(label, "out", "收到消息，预计 2–3 分钟回复您")
                 except Exception as e: logline(f"[{label}] ack error {e}")
             send_typing(label, cred, frm, ctx)
     mid=hashlib.sha1(f"{label}|{frm}|{text}|{time.time()}".encode()).hexdigest()[:16]

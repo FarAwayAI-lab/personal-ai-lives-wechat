@@ -72,6 +72,14 @@ takes the marker first; the loser exits 3. Rules for workers:
 - **One lane per account.** A shared worker queue means one person's long
   task delays everyone else's messages. Give each account its own hook /
   worker lane.
+- **The wake payload also carries the recent conversation.** Every wake
+  starts a *cold* worker; without history it cannot resolve "the one I
+  just asked for" and will ask the user what they mean — the single most
+  visible "memory loss" failure. Keep a rolling per-account transcript
+  (`convo/<label>.jsonl`, appended by the bridge for incoming and by every
+  send script for outgoing, last ~60 entries) and include the last ~10
+  exchanges as `recent` in the wake payload. The lane prompt must order
+  the worker to read `recent` first and resolve references from it.
 - **The wake payload carries the full item** (text, kind, media files,
   flags) so the worker can compose and send as its first action instead of
   spending its first steps re-reading queue files. This took typical

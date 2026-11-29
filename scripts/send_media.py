@@ -37,6 +37,11 @@ req=urllib.request.Request(up_url, data=cipher, headers={"Content-Type":"applica
 with urllib.request.urlopen(req, timeout=60) as r:
     dl_param=r.headers.get("x-encrypted-param")
 if not dl_param: print("ERROR upload: no x-encrypted-param"); sys.exit(4)
+def convo_out(label, text):
+    try:
+        cd=os.path.join(D,"convo"); os.makedirs(cd, exist_ok=True)
+        with open(os.path.join(cd,label+".jsonl"),"a") as f: f.write(json.dumps({"ts":time.time(),"dir":"out","text":(text or "")[:300]}, ensure_ascii=False)+"\n")
+    except Exception: pass
 def send_msg(item):
     msg={"to_user_id":to,"client_id":str(uuid.uuid4()),"message_type":2,"message_state":2,"item_list":[item]}
     if ctx: msg["context_token"]=ctx
@@ -48,6 +53,7 @@ if a.video:
 else:
     item={"type":2,"image_item":{"media":{"encrypt_query_param":dl_param,"aes_key":base64.b64encode(key.hex().encode()).decode(),"encrypt_type":1},"mid_size":filesize}}
 print("sent media:", send_msg(item))
+convo_out(label, (a.text+" " if a.text else "")+("[视频]" if a.video else "[图片]"))
 if qpath:
     os.replace(qpath, os.path.join(D,"done", a.id+".json"))
     with open(os.path.join(D,"history.log"),"a") as f: f.write(json.dumps({"account":label,"id":a.id,"to":to,"kind":"image-out","file":a.file,"ts":time.time()}, ensure_ascii=False)+"\n")

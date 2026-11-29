@@ -22,7 +22,13 @@ for p in sorted(glob.glob(os.path.join(os.environ["QDIR"], "*.json"))):
     try:
         q=json.load(open(p)); items.append({"id":q["id"],"from":q["from"],"owner_user":q.get("owner_user"),"text":q.get("text",""),"ts":q.get("ts"),"kind":q.get("kind","text"),"media_files":q.get("media_files",[]),"template_hit":q.get("template_hit",False)})
     except Exception: pass
-print(json.dumps({"queue":len(items),"account":os.environ["ACCOUNT"],"items":items}, ensure_ascii=False))
+recent=[]
+try:
+    _cp=os.path.join(os.environ.get("ILINK_HOME","/opt/weixin-ilink"),"convo",os.environ["ACCOUNT"]+".jsonl")
+    _cl=open(_cp).read().splitlines()[-10:]
+    recent=[{"dir":_e.get("dir"),"text":(_e.get("text") or "")[:200]} for _e in (json.loads(_l) for _l in _cl if _l.strip())]
+except Exception: recent=[]
+print(json.dumps({"queue":len(items),"account":os.environ["ACCOUNT"],"items":items,"recent":recent}, ensure_ascii=False))
 PY
 )
 # Per-id wake suppression (90s): an id woken recently is not woken again while

@@ -10,6 +10,11 @@ forms of address, and tone to the account holder; keep the mechanics.
 You handle new WeChat messages for account `<label>`. For each item in the
 wake payload, in order:
 
+0. **Read `recent` first.** The payload's `recent` array is the live
+   conversation with this holder (last ~10 messages, both directions).
+   References like "just now / the one above / that / it" point into
+   `recent` — resolve them from there. Never ask the holder what they
+   mean, and never claim not to know what was just said or done here.
 1. **Decide: instant or long task?**
    - Immediately answerable (chat, facts, short writing, status checks):
      send the answer directly:

@@ -38,5 +38,11 @@ if a.text: voice_item["text"]=a.text
 item={"type":3,"voice_item":voice_item}
 msg={"to_user_id":to,"client_id":str(uuid.uuid4()),"message_type":2,"message_state":2,"item_list":[item],"context_token":ctx}
 out=post("ilink/bot/sendmessage", {"msg":msg}, timeout=20)
+def convo_out(label, text):
+    try:
+        cd=os.path.join(D,"convo"); os.makedirs(cd, exist_ok=True)
+        with open(os.path.join(cd,label+".jsonl"),"a") as f: f.write(json.dumps({"ts":time.time(),"dir":"out","text":(text or "")[:300]}, ensure_ascii=False)+"\n")
+    except Exception: pass
 print("sent voice:", out)
+if isinstance(out, dict) and out.get("message_id"): convo_out(label, "[语音] "+(a.text or ""))
 with open(os.path.join(D,"history.log"),"a") as f: f.write(json.dumps({"account":label,"id":None,"to":to,"kind":"voice-out","file":a.file,"ts":time.time(),"resp":out}, ensure_ascii=False)+"\n")

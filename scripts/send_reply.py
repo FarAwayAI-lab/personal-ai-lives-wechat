@@ -71,7 +71,13 @@ if last_err is not None:
     if claimed or via_marker or (a.to and not a.id):
         with open(os.path.join(D,"history.log"),"a") as f: f.write(json.dumps({"account":label,"id":a.id,"to":to,"text":a.text,"ts":time.time(),"resp":{"send_unconfirmed":str(last_err)[:120]}}, ensure_ascii=False)+"\n")
     print("ERROR send failed after 2 attempts, item NOT restored (avoids duplicate recompositions):", last_err); sys.exit(2)
+def convo_out(label, text):
+    try:
+        cd=os.path.join(D,"convo"); os.makedirs(cd, exist_ok=True)
+        with open(os.path.join(cd,label+".jsonl"),"a") as f: f.write(json.dumps({"ts":time.time(),"dir":"out","text":(text or "")[:300]}, ensure_ascii=False)+"\n")
+    except Exception: pass
 print("sent:", resp)
+convo_out(label, a.text)
 if a.eta and a.id:
     os.makedirs(ETA_DIR, exist_ok=True)
     with open(os.path.join(ETA_DIR,a.id+".json"),"w") as f: json.dump({"account":label,"to":to,"ts":time.time()}, f)
