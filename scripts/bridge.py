@@ -79,6 +79,85 @@ def convo_append(label, direction, text):
                     with open(cp,"w") as f: f.write("\n".join(lines[-60:])+"\n")
             except Exception: pass
     except Exception: pass
+# --- short-window message batching -------------------------------------
+# Text/voice messages from the same sender that arrive in a burst are held
+# briefly and queued as ONE combined item, so the user gets one merged
+# reply instead of one reply per fragment. Media items are never held:
+# they flush any pending batch and queue immediately, as before. The
+# buffer is persisted on every change and flushed on startup, so a bridge
+# restart inside the quiet window never loses a message (dedup has
+# already consumed it by then).
+BATCH_QUIET=10; BATCH_MAX_AGE=40; BATCH_MAX_N=8
+PENDING_FILE=os.path.join(D,"pending_batch.json")
+BATCH_LOCK=threading.Lock()
+PENDING={}  # (label, frm) -> {"items":[q,...], "first":ts, "timer":Timer|None}
+def save_pending():
+    try:
+        data={f"{k[0]}|{k[1]}": v["items"] for k,v in PENDING.items() if v["items"]}
+        tmp=PENDING_FILE+".tmp"; json.dump(data, open(tmp,"w"), ensure_ascii=False); os.chmod(tmp,0o600); os.replace(tmp,PENDING_FILE)
+    except Exception: pass
+def write_queue_item(q):
+    qdir=os.path.join(D,"queue",q["account"]); os.makedirs(qdir, exist_ok=True)
+    qpath=os.path.join(qdir,q["id"]+".json")
+    with open(qpath,"w") as f: json.dump(q,f,ensure_ascii=False)
+    os.chmod(qpath,0o600)
+def flush_batch(key):
+    with BATCH_LOCK:
+        ent=PENDING.pop(key, None)
+        if not ent or not ent["items"]:
+            save_pending(); return
+        if ent.get("timer"):
+            try: ent["timer"].cancel()
+            except Exception: pass
+        items=ent["items"]; save_pending()
+    if len(items)==1:
+        q=items[0]; write_queue_item(q)
+        logline(f"[{q['account']}] queued {q['id']} from {q['from']}: {q['text'][:100]}")
+        return
+    first=items[0]
+    text="\n".join(i["text"] for i in items if i["text"]).strip()
+    q=dict(first)
+    q["text"]=text
+    q["merged"]=len(items)
+    q["merged_ids"]=[i["id"] for i in items]
+    q["media"]=not bool(text)
+    if any(i["kind"]=="voice" for i in items):
+        q["kind"]="voice"
+        for i in reversed(items):
+            if i.get("voice_media"): q["voice_media"]=i["voice_media"]; break
+    q["fb_template"]=any(i.get("fb_template") for i in items)
+    q["ts"]=items[-1]["ts"]
+    write_queue_item(q)
+    logline(f"[{q['account']}] batch merged {len(items)} msgs -> {q['id']} from {q['from']}: {text[:100]}")
+def enqueue_or_batch(q):
+    label=q["account"]; frm=q["from"]; key=(label, frm)
+    if q.get("media_files"):
+        flush_batch(key)
+        write_queue_item(q)
+        logline(f"[{label}] queued {q['id']} from {frm}: {q['text'][:100]}")
+        return
+    flush_now=False
+    with BATCH_LOCK:
+        ent=PENDING.setdefault(key, {"items":[], "first":time.time(), "timer":None})
+        ent["items"].append(q)
+        if ent.get("timer"):
+            try: ent["timer"].cancel()
+            except Exception: pass
+            ent["timer"]=None
+        save_pending()
+        if len(ent["items"])>=BATCH_MAX_N or time.time()-ent["first"]>=BATCH_MAX_AGE:
+            flush_now=True
+        else:
+            t=threading.Timer(BATCH_QUIET, flush_batch, args=(key,)); t.daemon=True; ent["timer"]=t; t.start()
+    if flush_now: flush_batch(key)
+def restore_pending():
+    if not os.path.exists(PENDING_FILE): return
+    try: data=json.load(open(PENDING_FILE))
+    except Exception: return
+    for k, items in (data or {}).items():
+        if items: PENDING[tuple(k.split("|",1))]={"items":items, "first":time.time(), "timer":None}
+    for key in list(PENDING.keys()): flush_batch(key)
+
 def headers(token):
     uin=base64.b64encode(struct.pack(">I", random.randint(0,2**32-1))).decode()
     return {"Content-Type":"application/json","Authorization":f"Bearer {token}","AuthorizationType":"ilink_bot_token","X-WECHAT-UIN":uin}
@@ -159,11 +238,7 @@ def handle_msg(label, cred, m):
     mid=hashlib.sha1(f"{label}|{frm}|{text}|{time.time()}".encode()).hexdigest()[:16]
     kind=("voice" if has_voice else (media_files[0]["kind"] if media_files else "text"))
     q={"id":mid,"account":label,"owner_user":cred.get("ilink_user_id"),"from":frm,"text":text,"ts":time.time(),"media": not bool(text),"kind":kind,"voice_media":voice_media,"media_files":media_files,"template_hit":fb}
-    qdir=os.path.join(D,"queue",label); os.makedirs(qdir, exist_ok=True)
-    qpath=os.path.join(qdir,mid+".json")
-    with open(qpath,"w") as f: json.dump(q,f,ensure_ascii=False)
-    os.chmod(qpath,0o600)
-    logline(f"[{label}] queued {mid} from {frm}: {text[:100]}")
+    enqueue_or_batch(q)
 def account_loop(label, cred):
     ast=acct_state(label)
     write_status(label, running=True, token_expired=False, last_error="")
@@ -208,6 +283,7 @@ def startup_backlog_scan():
 def main():
     os.makedirs(os.path.join(D,"queue"), exist_ok=True); os.makedirs(os.path.join(D,"raw"), exist_ok=True); os.makedirs(os.path.join(D,"media"), exist_ok=True)
     startup_backlog_scan()
+    restore_pending()
     threads=[]
     adir=os.path.join(D,"accounts")
     for fn in sorted(os.listdir(adir)):
