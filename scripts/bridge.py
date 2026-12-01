@@ -87,7 +87,7 @@ def convo_append(label, direction, text):
 # buffer is persisted on every change and flushed on startup, so a bridge
 # restart inside the quiet window never loses a message (dedup has
 # already consumed it by then).
-BATCH_QUIET=10; BATCH_MAX_AGE=40; BATCH_MAX_N=8
+BATCH_QUIET=5; BATCH_MAX_AGE=40; BATCH_MAX_N=8
 PENDING_FILE=os.path.join(D,"pending_batch.json")
 BATCH_LOCK=threading.Lock()
 PENDING={}  # (label, frm) -> {"items":[q,...], "first":ts, "timer":Timer|None}
