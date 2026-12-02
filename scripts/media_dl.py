@@ -19,7 +19,19 @@ def fetch(media):
     if not url:
         eqp=(media or {}).get("encrypt_query_param")
         url=CDN+"?encrypted_query_param="+urllib.parse.quote(eqp, safe="")
-    with urllib.request.urlopen(url, timeout=60) as r: return r.read()
+    import time
+    last=None
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as r:
+                data=r.read()
+                exp=r.headers.get("Content-Length")
+                if exp is not None and len(data)!=int(exp):
+                    raise IOError(f"short read {len(data)}/{exp}")
+                return data
+        except Exception as e:
+            last=e; time.sleep(2*(attempt+1))
+    raise last
 def decrypt(cipher, key):
     from Crypto.Cipher import AES
     plain=AES.new(key, AES.MODE_ECB).decrypt(cipher)
