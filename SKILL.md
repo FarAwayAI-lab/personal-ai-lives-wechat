@@ -50,6 +50,11 @@ WeChat user ──► iLink gateway ──► bridge.py (one long-poll thread/ac
   silent-drop outages. **Read before operating the bridge.**
 - `references/lane-prompt.md` — reply-worker prompt template.
 - `references/healthcheck.md` — 15-minute health/self-heal task template.
+- `references/care-plan.md` — proactive daily care: the onboarding rule
+  (ask remark + relationship first), per-lane relationship stances,
+  opt-in meal check-ins with photo food analysis, the two-day silence
+  ladder, and a care template library by population (elderly, students,
+  teachers, exam candidates, office workers, …).
 
 ## Setup
 
