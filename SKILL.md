@@ -91,5 +91,9 @@ WeChat user ──► iLink gateway ──► bridge.py (one long-poll thread/ac
   through the claim path. (operations.md explains the incidents behind
   each of these.)
 - One lane per account; accounts are fully isolated from each other.
+- Long content goes as a file (host it, send one short link message) —
+  never split it into a burst of text messages; bursts trip the
+  platform's risk control (`ret -2 "prepare failed"`), and retrying
+  makes it worse. See operations.md.
 - Health checks self-heal silently and speak up only for token expiry
   (-14) or a failed repair.

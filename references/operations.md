@@ -128,6 +128,24 @@ Run a health check every ~15 min (template in `references/healthcheck.md`):
   account, clear the wake-suppression state, and let queued items trigger
   processing before new ones.
 
+## Long content: send a file, never a burst
+
+A document is not a chat message. Splitting a ~15 KB document into 9
+rapid-fire text sends got 8 parts delivered — then part 9 failed with
+`ret -2 "prepare failed"`, and even a single follow-up message failed
+the same way. A burst of sends trips the platform's risk control /
+prepare path, and once it trips, further attempts just dig the hole
+deeper.
+
+- Long content (documents, reports, anything beyond a few hundred
+  characters) goes as a **file**: host it somewhere the person can open
+  (your own static file host is ideal) and send ONE short message with
+  the link — or hand the file over in the operator's main chat.
+- Never split a document into numbered multi-part text messages.
+- When a send starts returning `ret -2`, stop sending to that lane.
+  Do not retry your way out; let it cool down. A fresh incoming message
+  from the person also refreshes the send context.
+
 ## Silent-drop outages happen
 
 Twice in one day, one account's sends returned `{"ret": 0}` with no
