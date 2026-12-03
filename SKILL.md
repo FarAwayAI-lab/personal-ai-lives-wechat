@@ -1,14 +1,14 @@
 ---
-name: wechat-ilink-bridge
+name: personal-ai-lives-wechat
 description: Connect WeChat to an AI agent via Tencent's iLink (ClawBot) gateway — QR login, a long-poll bridge, per-account reply lanes, text/image/video/voice messaging, and the duplicate-prevention and self-healing rules that make it reliable in production.
 ---
 
-# WeChat iLink Bridge
+# Personal AI Lives in WeChat — the WeChat iLink Bridge
 
 Use this skill when the user wants their AI assistant reachable inside
 WeChat: scan a QR code once, and the assistant can receive and reply to
 WeChat messages (text, images, video, and voice notes in) as itself, for one or several
-WeChat accounts, each with strict privacy isolation.
+WeChat accounts, each with strict privacy isolation. The bridge is deliberately agent-agnostic: the reply worker behind each lane can be any personal AI — nothing in the bridge, the queues or the senders is tied to one model or vendor.
 
 The gateway is Tencent's iLink (the "ClawBot plugin") HTTP API. It is a
 bot identity in 1-to-1 private chat: the bot can only reply to users who
