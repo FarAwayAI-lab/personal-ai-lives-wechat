@@ -55,6 +55,15 @@ WeChat user ──► iLink gateway ──► bridge.py (one long-poll thread/ac
   opt-in meal check-ins with photo food analysis, the two-day silence
   ladder, and a care template library by population (elderly, students,
   teachers, exam candidates, office workers, …).
+- `references/weather-nightly.md` — nightly weather advisory per lane:
+  the first message asks for the person's city (never assumed), the
+  answer is kept in a per-lane state file, and once the city is known a
+  short tomorrow-weather message goes out every evening ~22:30.
+- `references/pickup-code-digest.md` — pickup-code digest: an iPhone
+  Shortcuts automation forwards parcel SMS containing 取件码 to the
+  assistant's mailbox, codes are aggregated in a ledger, and a
+  consolidated digest is pushed to the owner's WeChat twice a day
+  (18:00 and 21:00) until each pickup is confirmed.
 
 ## Setup
 
@@ -87,9 +96,14 @@ WeChat user ──► iLink gateway ──► bridge.py (one long-poll thread/ac
   a stale context silently drops or fails.
 - `message_id` in the send response is the only delivery proof;
   `{"ret": 0}` without one is a silent drop.
-- Claim before send; a failed send is never returned to the queue; ETAs go
-  through the claim path. (operations.md explains the incidents behind
-  each of these.)
+- Claim before send — on every send path, media included; a failed or
+  unconfirmed send is never returned to the queue; ETAs go through the
+  claim path. (operations.md explains the incidents behind each of
+  these.)
+- An ETA is a placeholder, never a draft of the answer: it names only
+  the task and the time. Anything whose outcome fits in one message
+  (a confirmation, a settings change) gets exactly one reply — the
+  result itself, with no ETA before it.
 - One lane per account; accounts are fully isolated from each other.
 - Long content goes as a file (host it, send one short link message) —
   never split it into a burst of text messages; bursts trip the

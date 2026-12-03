@@ -17,12 +17,22 @@ combine to prevent them:
    is queued. Redeliveries are dropped and logged, never re-answered.
 3. **Atomic claim before send.** The send script renames the queue file to
    `done/` *before* calling the API. If the file is already gone, another
-   worker owns the item: exit code 3, send nothing, stop.
+   worker owns the item: exit code 3, send nothing, stop. This applies to
+   **every** send path — text, image, and media/video scripts all claim
+   before sending, never after. (The media scripts originally claimed
+   *after* sending; aligning them with the text path closed the same
+   duplicate hole on the sibling path.)
 4. **Wake suppression.** If your poller wakes an agent every few seconds,
    one queue item will wake many workers before the first finishes. Keep a
    per-id last-wake timestamp and suppress re-waking the same id for ~90 s
    while it stays queued. A 1-minute watchdog that force-wakes items older
    than ~90 s is the stall backstop (see `scripts/queue_watchdog.py`).
+5. **Atomic writes, careful clearing.** Queue files are written atomically
+   (write to a temp file, then rename into place), so a crash mid-write
+   never leaves a torn item behind. Burst-batched messages sit in a buffer
+   that is also persisted across restarts; the buffer — in memory and on
+   disk — is cleared only *after* the merged queue file has been written
+   successfully. Clearing first loses the messages if the write fails.
 
 ## Transport failure is ambiguous — act accordingly
 
@@ -37,6 +47,37 @@ have arrived. Therefore:
   re-sent deliberately; duplicates cannot be un-sent.
 - Never manually re-send a reply for an item from an operator console
   either — that is exactly how one incident here produced a third copy.
+
+## Delivery confirmation: what "sent" means
+
+A send counts as **delivered only when the response carries a
+`message_id` AND `ret == 0`**. Everything else is *unconfirmed*:
+
+- a bare `{"ret": 0}` with no `message_id` — the gateway's silent-drop
+  signature;
+- `ret -2` ("prepare failed");
+- a transport failure (see above).
+
+Unconfirmed means *unknown*, not "delivered" and not "definitely lost".
+The discipline around it:
+
+- The send is recorded distinctly in the history log (marked
+  `send_unconfirmed`, with the raw response), and the send script exits
+  with a distinct code (2) so callers can tell the three outcomes apart:
+  0 = delivered, 2 = unconfirmed, 3 = already claimed by another worker.
+- An unconfirmed item is **never put back in the queue** (re-queueing is
+  what caused the triple duplicate above) and never blindly retried. If a
+  human decides the message truly never arrived, re-send it deliberately,
+  once.
+- This applies to **every** send path with no exceptions: queue replies,
+  ETAs, progress updates, direct (non-queue) `--to` sends, image sends,
+  and media/video sends all follow the same rule and the same exit codes.
+  The media scripts originally had their own, looser failure handling;
+  unifying them with the text path is what made the behaviour auditable.
+- Every outbound send — including direct `--to` sends and media sends —
+  is appended to the history log with its full response. If a send is not
+  in the history log, it did not happen; if it is, you can see exactly
+  what the gateway said.
 
 ## ETAs go through the claim path too
 
@@ -57,6 +98,26 @@ takes the marker first; the loser exits 3. Rules for workers:
   history log so it stays auditable.
 - Known limit: the marker lives 15 min and progress updates don't refresh
   it, so a task running longer than that can lose its final send.
+
+## An ETA is a placeholder, never a draft of the answer
+
+Claiming the ETA is only half the rule; its *content* is the other half.
+
+- An ETA announces **that** work is happening and **when** it will
+  finish — nothing else. If the ETA text you are about to send already
+  states the conclusion, the decision, or the confirmation, do not send
+  it.
+- Settings changes, rule changes, confirmations — anything whose outcome
+  fits in one message — gets **exactly one reply**: the result itself,
+  with no ETA before it.
+- When an ETA is genuinely needed, it names only the task and the time
+  estimate. All substance goes into the final message, and the final
+  message must not repeat the ETA's wording.
+
+Origin: a worker asked to change a setting first sent an ETA that already
+stated the new rule in full, then a final confirmation repeating it. The
+user got the same answer twice and complained — an ETA that leaks the
+answer is just a duplicate with extra steps.
 
 ## Reply latency
 
@@ -90,7 +151,8 @@ takes the marker first; the loser exits 3. Rules for workers:
 
 - Short messages: **no automatic ack at all** — just the answer.
 - Long tasks only: one ETA in the form "收到消息，预计（具体时间）回复您"
-  with a concrete time — never "马上 / 一会儿".
+  with a concrete time — never "马上 / 一会儿". And the ETA never
+  contains the answer (see the ETA content rule above).
 - The bridge itself acks the cases it can detect (very long texts,
   videos, keyword templates); the worker acks the rest via the claim path.
 

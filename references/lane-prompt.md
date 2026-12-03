@@ -31,6 +31,11 @@ wake payload, in order:
      Never send a second ETA; never send an ETA for an item whose
      `template_hit` is true (the bridge already replied with an ETA +
      checklist — just do the work and send the result via `--id`).
+     **ETA content rule**: an ETA is a placeholder, never a draft of the
+     answer — it names only the task and the time estimate. Anything
+     whose outcome fits in one message (a settings or rule change, a
+     confirmation) gets exactly ONE reply: the result itself, with no
+     ETA before it. The final message must not repeat the ETA's wording.
 2. **Media**: for image items, view the files in `media_files` before
    answering. For video items, view the extracted frames. For voice items,
    the text is WeChat's ASR transcript — answer it as if typed.

@@ -6,7 +6,7 @@ try:
 except Exception:
     TZ=datetime.timezone(datetime.timedelta(hours=8))
 WEEKDAYS=["星期一","星期二","星期三","星期四","星期五","星期六","星期日"]
-def fast_reply(text, account="sato"):
+def fast_reply(text, account="owner"):
     t=(text or "").strip()
     if not t: return None
     now=datetime.datetime.now(TZ)
@@ -62,11 +62,11 @@ def fast_reply2(text):
         return {"晚安":"晚安，早点休息 🌙","早安":"早安，新的一天开始啦 ☀️","午安":"午安，休息一下 🛋️"}[t.rstrip("！!。~～")]
     return None
 _orig=fast_reply
-def fast_reply(text, account="sato"):
+def fast_reply(text, account="owner"):
     return fast_reply2(text) or _orig(text, account)
 
 FEEDBACK_TEMPLATE="收到消息，预计 2–3 分钟回复您。我来写课后反馈，先确认几项信息，刚才消息里已经写了的就不用重复，没有的跳过就行：1）学生姓名；2）今天学了什么；3）课堂上的亮点；4）有没有要改进的小问题；5）课后作业；6）需要家长配合的事。"
-def feedback_template(text, account="sato"):
+def feedback_template(text, account="owner"):
     # Wife's lane only: instant confirm + info checklist for after-class feedback requests.
     if account!="wife": return None
     t=(text or "").strip()
