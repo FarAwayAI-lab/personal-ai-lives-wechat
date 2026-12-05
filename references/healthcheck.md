@@ -28,5 +28,28 @@ Do only this.
    unhealthy (and it is not token expiry), report once with the concrete
    error (the account's `last_error` or the systemctl error) and the
    repairs you tried. Do not spam repeats.
+7. **Lane poll staleness** (every pass, even when step 1 looked healthy):
+   a whole-bridge check cannot see one dead lane — the service stays
+   `active` and other accounts keep `status.json` fresh. For each
+   account, compare its last successful poll time (`last_poll_at`) with
+   now; an account whose entry has no successful poll yet ages from the
+   bridge process start. If a lane's last successful poll is more than
+   ~10 minutes old (and its token is not expired — step 5 owns that),
+   restart the service once, wait ~90 s, and re-check. Still stale →
+   report once, naming the lane. Keep a small state file recording the
+   restart and the lanes involved, so a persistently stale lane draws
+   one restart plus one report per episode (e.g. per hour), not a
+   restart every pass. Silent when every lane is advancing.
+8. **Retention sweep** (every pass): reclaim disk before it becomes the
+   incident. Delete queued-item archives (`done/`) older than 30 days,
+   raw message dumps (`raw/`) and downloaded media (`media/`) older
+   than 14 days — except media still referenced by a pending queue
+   item, which is never deleted. Quarantined corrupt queue files are
+   reclaimed on the same 30-day window. Rotate the bridge, history, and
+   watchdog logs when one exceeds ~5 MB, keeping a single `.old`. Cap
+   each set's deletions per pass (e.g. the oldest 200): an over-full set
+   drains over successive passes and reports the remainder, so a clock
+   or timestamp anomaly can never turn housekeeping into a mass
+   deletion. Silent unless the cap trips.
 
 Never read or print any `bot_token` from the `accounts/` directory.

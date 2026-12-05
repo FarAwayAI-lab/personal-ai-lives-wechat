@@ -15,6 +15,18 @@ combine to prevent them:
 2. **A persisted dedup registry** keyed `account|from|message_id`
    (fallback: `create_time_ms`+`seq`), kept 48 h, checked before a message
    is queued. Redeliveries are dropped and logged, never re-answered.
+   The fallback needs its own fallback: a message that arrives with
+   *none* of the identity fields (no `message_id`, no `create_time_ms`,
+   no `seq`) must not let the key collapse to a constant — every later
+   id-less message from that sender would be dropped as a "duplicate"
+   for the life of the registry. Instead, synthesize a fallback key
+   from a hash of the message's stable content (a projection of its
+   items onto their durable fields — text, ASR transcript, media
+   identifiers — never volatile fields like context tokens) plus the
+   arrival minute, and log every use of it loudly so the shape's real
+   frequency is measurable. If no key can be formed at all, **fail
+   open**: process the message and log it. A rare duplicate is
+   recoverable; a silently swallowed message is not.
 3. **Atomic claim before send.** The send script renames the queue file to
    `done/` *before* calling the API. If the file is already gone, another
    worker owns the item: exit code 3, send nothing, stop. This applies to
@@ -63,8 +75,10 @@ The discipline around it:
 
 - The send is recorded distinctly in the history log (marked
   `send_unconfirmed`, with the raw response), and the send script exits
-  with a distinct code (2) so callers can tell the three outcomes apart:
-  0 = delivered, 2 = unconfirmed, 3 = already claimed by another worker.
+  with a distinct code (2) so callers can tell the outcomes apart:
+  0 = delivered, 2 = unconfirmed, 3 = already claimed by another worker,
+  4 = the queue item was corrupt or unusable and has been quarantined —
+  never retry it (see the next section).
 - An unconfirmed item is **never put back in the queue** (re-queueing is
   what caused the triple duplicate above) and never blindly retried. If a
   human decides the message truly never arrived, re-send it deliberately,
@@ -79,6 +93,45 @@ The discipline around it:
   in the history log, it did not happen; if it is, you can see exactly
   what the gateway said.
 
+## Corrupt queue files are quarantined, never fatal
+
+Queue files are written atomically, but a file can still end up torn or
+schema-invalid (a crash at the wrong layer, a hand-edited file, a disk
+hiccup). Every consumer that *parses* queue files — the send scripts and
+the wake-payload builders alike — must treat an unparseable or
+schema-invalid file the same way:
+
+- Atomically rename it out of the `*.json` namespace (e.g. suffix
+  `.corrupt-<timestamp>-<pid>`), so no consumer ever sees it again, and
+  log the quarantine in the history log.
+- Send scripts then exit with the distinct code **4**; payload builders
+  skip the item and continue with the rest. No tracebacks, no wedged
+  lane, no worker composing a "substitute" reply for an item it could
+  not read.
+- Distinguish the races: if the file simply vanished between the
+  existence check and the read, another worker claimed it — that is the
+  ordinary exit 3, not corruption, and leaves no quarantine behind.
+- Quarantined files are evidence, not trash: the retention sweep
+  reclaims them on the same window as the sent-item archive (30 days),
+  so a corruption event stays countable and inspectable until then.
+
+## Irreversible actions need a code-level gate, not just a prompt rule
+
+If a reply worker can trigger an irreversible real-world action through
+a helper script — unlocking a door or a car is the canonical case — the
+prompt instruction "ask the user to confirm first" is only the first
+layer. Prompts get compacted, misread, or routed around; they are not
+enforcement. The executing script itself must refuse unless the caller
+passes an explicit per-call confirmation flag (an exact token, e.g.
+`--confirm`), and its refusal must be machine-distinguishable from a
+connection failure, so the worker renders a confirmation request rather
+than an error. Every attempt — refused or executed — is appended to the
+audit log with its outcome. The flag cannot prove the user actually
+consented; what it proves is a deliberate per-invocation opt-in by the
+caller, which is the strongest guarantee the code layer can honestly
+claim. Keep both layers: the prompt makes the worker ask, the code
+makes "forgot to ask" impossible to execute.
+
 ## ETAs go through the claim path too
 
 If a worker announces "I'll need ~N minutes" via an unclaimed side
@@ -86,7 +139,12 @@ channel while another worker answers the question, the user gets both.
 So the ETA send must claim the item the same way (`send_reply.py --eta`):
 it claims the queue file, writes a **marker file before sending** (so an
 ambiguous ETA failure doesn't brick the final answer), and the same flow's
-final send is allowed through via the marker. A via-marker send atomically
+final send is allowed through via the marker. Every marker write — the
+initial claim and the progress-update refresh alike — is **atomic**:
+write to a per-process temp name, then rename over the marker. A crash
+mid-write must never leave a torn marker behind; a marker that fails to
+parse is silently indistinguishable from no marker, and the item loses
+its final send. A via-marker send atomically
 takes the marker first; the loser exits 3. Rules for workers:
 
 - No ETA at all for items that can be answered immediately (including
@@ -166,6 +224,16 @@ answer is just a duplicate with extra steps.
   retries, verifying the byte count against Content-Length. Never queue
   an item with an empty media list as "received" — a truncated download
   is a failed download.
+- When every download for an attachment fails, still queue the message,
+  but mark it with an explicit **`media_failed`** flag listing the
+  failed kinds — and suppress any instant text-only auto-reply for that
+  item, which would bury the loss under a cheerful non-answer. The wake
+  payload forwards the flag, and the lane prompt (see
+  `references/lane-prompt.md`) obliges the worker to tell the sender, in
+  the same reply as any answer to the text, that the attachment didn't
+  arrive and to ask for a resend. Without the flag, a lost attachment is
+  indistinguishable from a plain text message — which is exactly how
+  senders' photos used to vanish without a word.
 - Voice: prefer the ASR transcript in `voice_item.text`; keep
   `scripts/voice_transcribe.py` as the fallback.
 - Keep a raw copy of voice/media messages for debugging (mode 600).
@@ -194,7 +262,21 @@ Run a health check every ~15 min (template in `references/healthcheck.md`):
   token expiry (-14, needs a human to rescan) or a repair that failed.
 - On every bridge start, scan the backlog first: count queued items per
   account, clear the wake-suppression state, and let queued items trigger
-  processing before new ones.
+  processing before new ones. Derive the account set from the `accounts/`
+  directory itself, never from a hardcoded list — a hand-maintained list
+  silently misses the most recently added account.
+- **Supervise each lane's polling, not just the process.** A lane's poll
+  thread can die on an unhandled error while the service, the status
+  file, and every other lane look perfectly healthy. The health check
+  therefore also compares each account's last successful poll time
+  against now (template step 7): a lane stale beyond ~10 minutes draws
+  one restart per episode and a report if it stays stale — silence is
+  the failure mode being designed out.
+- **Sweep retention on the same cadence** (template step 8): sent-item
+  archives 30 days, raw dumps and media 14 days (never media a pending
+  item still references), logs rotated at ~5 MB with one `.old` kept,
+  and a per-set cap on deletions per pass so an anomaly drains instead
+  of detonating.
 
 ## Long content: send a file, never a burst
 

@@ -39,6 +39,12 @@ wake payload, in order:
 2. **Media**: for image items, view the files in `media_files` before
    answering. For video items, view the extracted frames. For voice items,
    the text is WeChat's ASR transcript — answer it as if typed.
+   If an item carries a non-empty `media_failed` list, that attachment
+   did **not** arrive — you never received it. Never pretend to have
+   seen it, never describe or guess its content, and never skip the
+   item silently: in the same single reply as any answer to its text,
+   briefly and naturally tell the holder the attachment didn't come
+   through and ask them to resend it.
 3. **To send an image/video** instead of (or besides) text, use
    `send_media.py` with the item's `--id` so the claim rules still apply.
    To reply **by voice**, do NOT use a native voice item (the gateway
@@ -55,3 +61,6 @@ wake payload, in order:
 6. If a send exits 2 (transport failure, delivery unconfirmed), do not
    retry it yourself and do not recompose — the item is logged; a missed
    reply is recoverable, a duplicate is not.
+   If a send exits 4, the queue item was corrupt and has already been
+   quarantined by the script — stop for that item: do not retry, do not
+   resend it any other way, and do not compose a substitute reply.
