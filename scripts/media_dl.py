@@ -14,6 +14,37 @@ def parse_key(media, aeskey_hex=None):
         if len(b)==16: return b
         if len(b)==32: return bytes.fromhex(b.decode())
     raise ValueError("no usable aes key")
+def _fetch_curl(url):
+    # curl fallback: urllib stalls mid-stream on this CDN (IncompleteRead at
+    # ~60%, seen 2026-12-02 and twice on 2026-12-05 for a 105 KB image),
+    # while curl with resume+retry finishes the same download first pass.
+    import tempfile
+    expected=None
+    try:
+        h=subprocess.run(["curl","-sS","-I","-L","--max-time","30",url],
+                         capture_output=True, text=True, timeout=60)
+        for line in h.stdout.splitlines():
+            if line.lower().startswith("content-length:"):
+                expected=int(line.split(":",1)[1].strip()); break
+    except Exception:
+        expected=None
+    fd, tmp=tempfile.mkstemp(prefix="media_dl_")
+    os.close(fd)
+    try:
+        r=subprocess.run(["curl","-sS","-L","-C","-","--retry","5","--retry-all-errors",
+                          "--max-time","120",
+                          "-A","Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+                          "-o",tmp,url],
+                         capture_output=True, text=True, timeout=180)
+        if r.returncode!=0:
+            raise IOError(f"curl exit {r.returncode}: {r.stderr.strip()[:200]}")
+        data=open(tmp,"rb").read()
+        if expected is not None and len(data)!=expected:
+            raise IOError(f"short read {len(data)}/{expected} (curl)")
+        return data
+    finally:
+        try: os.unlink(tmp)
+        except OSError: pass
 def fetch(media):
     url=(media or {}).get("full_url")
     if not url:
@@ -31,7 +62,10 @@ def fetch(media):
                 return data
         except Exception as e:
             last=e; time.sleep(2*(attempt+1))
-    raise last
+    try:
+        return _fetch_curl(url)
+    except Exception as e:
+        raise last if last is not None else e
 def decrypt(cipher, key):
     from Crypto.Cipher import AES
     plain=AES.new(key, AES.MODE_ECB).decrypt(cipher)

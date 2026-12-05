@@ -160,6 +160,12 @@ answer is just a duplicate with extra steps.
 
 - Download and decrypt inbound images/videos at intake; extract a few
   video frames with ffmpeg so the agent can "see" the video.
+- Media downloads from the CDN can stall mid-stream (IncompleteRead at
+  ~60%, even on ~100 KB files): `scripts/media_dl.py` retries with
+  urllib first, then falls back to curl with resume (`-C -`) and
+  retries, verifying the byte count against Content-Length. Never queue
+  an item with an empty media list as "received" — a truncated download
+  is a failed download.
 - Voice: prefer the ASR transcript in `voice_item.text`; keep
   `scripts/voice_transcribe.py` as the fallback.
 - Keep a raw copy of voice/media messages for debugging (mode 600).
